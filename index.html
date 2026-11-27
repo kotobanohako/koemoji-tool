@@ -107,64 +107,123 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </section>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.min.js"></script>
 <script>
 (() => {
  const $=id=>document.getElementById(id);
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
- let recognition=null, listening=false, finalText="", interimText="", tokenizer=null, engineReady=false;
- let isEditing=false;
+ let recognition=null, listening=false, finalText="", interimText="";
+ let isEditing=false, worker=null, workerReady=false, workerFailed=false;
+ let learnedKanji=null, nextRequestId=1, renderVersion=0;
+ const pendingRequests=new Map();
  const captions=$("captions");
  const placeholder='「きく」ボタンをおすと、ここに ことばが でてくるよ。';
 
  const toHiragana = value => (value||"").replace(/[\u30a1-\u30f6]/g, ch =>
    String.fromCharCode(ch.charCodeAt(0)-0x60));
 
- async function loadEngines(){
+ function setStatus(s){$("status").textContent=s}
+ function escapeHTML(s){
+   return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ }
+
+ // Kuromoji's dictionary build is CPU-heavy. Run the entire parser in a Worker
+ // so it cannot freeze the buttons, scrolling, or other page interactions.
+ function startWorker(){
+   if(!window.Worker || !window.Blob || !window.URL || !URL.createObjectURL){
+     workerFailed=true;
+     $("engineStatus").textContent="このブラウザでは漢字の読み取り機能を使えないよ。音声の文字表示は使えるよ。";
+     return;
+   }
+   const workerSource = [
+     "importScripts('https://unpkg.com/kuromoji@0.1.2/build/kuromoji.js');",
+     "let tokenizer = null;",
+     "kuromoji.builder({ dicPath: 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/' }).build(function(err, built) {",
+     "  if (err) { postMessage({ type: 'error', message: String(err) }); return; }",
+     "  tokenizer = built; postMessage({ type: 'ready' });",
+     "});",
+     "onmessage = function(e) {",
+     "  if (!tokenizer) return;",
+     "  try { postMessage({ type: 'tokens', id: e.data.id, tokens: tokenizer.tokenize(e.data.text) }); }",
+     "  catch (err) { postMessage({ type: 'tokenError', id: e.data.id, message: String(err) }); }",
+     "};"
+   ].join("\n");
    try{
-     if(!window.kuromoji) throw new Error("日本語解析ライブラリを読み込めませんでした");
-     tokenizer=await new Promise((resolve,reject)=>{
-       window.kuromoji.builder({dicPath:"https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/"}).build((err,t)=>err?reject(err):resolve(t));
+     const blobUrl=URL.createObjectURL(new Blob([workerSource],{type:"application/javascript"}));
+     worker=new Worker(blobUrl);
+     worker.onmessage=e=>{
+       const msg=e.data;
+       if(msg.type==="ready"){
+         workerReady=true;
+         $("engineStatus").textContent="漢字の学年判定とふりがなの準備ができたよ。";
+         render();
+       }else if(msg.type==="error"){
+         workerFailed=true;
+         $("engineStatus").textContent="漢字の読み取り辞書を読み込めなかったよ。ネット接続を確認してね。音声の文字表示は使えるよ。";
+         console.error(msg.message);
+       }else if(msg.type==="tokens" || msg.type==="tokenError"){
+         const pending=pendingRequests.get(msg.id);
+         pendingRequests.delete(msg.id);
+         if(pending){
+           if(msg.type==="tokens") pending.resolve(msg.tokens);
+           else pending.reject(new Error(msg.message));
+         }
+       }
+     };
+     worker.onerror=e=>{
+       workerFailed=true;
+       $("engineStatus").textContent="漢字の読み取り機能でエラーが起きたよ。音声の文字表示は使えるよ。";
+       console.error(e.message||e);
+     };
+     // Revoke the temporary URL after the worker has loaded its script.
+     worker.addEventListener("message",function revokeOnce(e){
+       if(e.data && (e.data.type==="ready" || e.data.type==="error")){
+         URL.revokeObjectURL(blobUrl);
+         worker.removeEventListener("message",revokeOnce);
+       }
      });
-     const learned=await import("https://esm.sh/learned-kanji");
-     window.unlearnedKanji=learned.unlearnedKanji;
-     engineReady=true;
-     $("engineStatus").textContent="漢字の学年判定とふりがなの準備ができたよ。";
+   }catch(err){
+     workerFailed=true;
+     $("engineStatus").textContent="漢字の読み取り機能を始められなかったよ。音声の文字表示は使えるよ。";
+     console.error(err);
+   }
+ }
+
+ function tokenize(text){
+   if(!worker || !workerReady) return Promise.resolve(null);
+   return new Promise((resolve,reject)=>{
+     const id=nextRequestId++;
+     pendingRequests.set(id,{resolve,reject});
+     worker.postMessage({id,text});
+   });
+ }
+
+ async function loadKanjiGradeData(){
+   try{
+     const mod=await import("https://esm.sh/learned-kanji@latest");
+     learnedKanji=mod;
+     $("engineStatus").textContent=workerReady?"漢字の学年判定とふりがなの準備ができたよ。":"漢字の読み取り辞書を準備しているよ…";
      render();
    }catch(err){
      console.error(err);
-     $("engineStatus").textContent="読み取り機能を読み込めなかったよ。インターネット接続を確認して、ページを再読み込みしてね。";
-     $("status").textContent="読み取り機能の準備中にエラー";
+     $("engineStatus").textContent="学年別の漢字データを読み込めなかったよ。通常表記で使えるよ。";
    }
  }
 
- function escapeHTML(s){
-   return s.replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- }
-
- function renderText(text){
-   if(!text) return "";
+ function renderTokens(tokens,text){
+   if(!tokens) return escapeHTML(text);
    if($("kanaMode").checked){
-     if(!tokenizer) return escapeHTML(text);
-     return tokenizer.tokenize(text).map(t=>toHiragana(t.reading||t.surface_form)).join("");
+     return tokens.map(t=>toHiragana(t.reading||t.surface_form||"")).map(escapeHTML).join("");
    }
-   if(!tokenizer || !engineReady) return escapeHTML(text);
-
    const grade=$("grade").value;
    const showRuby=$("furiganaMode").checked;
-   const tokens=tokenizer.tokenize(text);
    return tokens.map(token=>{
      const surface=token.surface_form||"";
      const reading=toHiragana(token.reading||"");
      const hasKanji=/[\u3400-\u9fff々〆ヵヶ]/u.test(surface);
      if(!hasKanji) return escapeHTML(surface);
-
-     if(grade!=="normal" && window.unlearnedKanji){
-       const unknown=window.unlearnedKanji(surface,Number(grade));
-       if(unknown.length){
-         // 未習漢字を含む語は、読みを語全体に適用して読みやすさを優先する
-         return escapeHTML(reading||surface);
-       }
+     if(grade!=="normal" && learnedKanji && learnedKanji.unlearnedKanji){
+       const unknown=learnedKanji.unlearnedKanji(surface,Number(grade));
+       if(unknown.length) return escapeHTML(reading||surface);
      }
      if(showRuby && reading && reading!==surface){
        return "<ruby>"+escapeHTML(surface)+"<rt>"+escapeHTML(reading)+"</rt></ruby>";
@@ -173,18 +232,31 @@ input[type=range]{width:100%;accent-color:var(--accent)}
    }).join("");
  }
 
- function render(){
+ async function render(){
    if(isEditing) return;
-   captions.innerHTML="";
+   const version=++renderVersion;
    const all=finalText+interimText;
+   captions.innerHTML="";
    if(!all){captions.innerHTML='<div class="placeholder">'+placeholder+'</div>';return}
+   let tokens=null;
+   if(workerReady){
+     try{tokens=await tokenize(all)}catch(err){console.error(err)}
+   }
+   if(version!==renderVersion || isEditing) return;
    const div=document.createElement("div");
    div.className="caption";
    div.contentEditable="true";
    div.spellcheck=false;
    div.setAttribute("aria-label","字幕。タップして修正できます");
-   const parts=$("splitMode").checked ? (all.match(/[^。！？!?]+[。！？!?]?/g)||[all]) : [all];
-   div.innerHTML=parts.map(p=>renderText(p)).join($("splitMode").checked?"<br>":"");
+   const parts=$("splitMode").checked?(all.match(/[^。！？!?]+[。！？!?]?/g)||[all]):[all];
+   // Token positions are retained as a whole sentence; sentence splitting is visual only.
+   if(tokens){
+     const html=renderTokens(tokens,all);
+     div.innerHTML=$("splitMode").checked?html.replace(/([。！？!?])/g,"$1<br>"):html;
+   }else{
+     div.textContent=all;
+     if(!workerReady && !workerFailed) $("engineStatus").textContent="漢字の読み取り辞書を準備しているよ…（この間もボタンは使えるよ）";
+   }
    div.addEventListener("focus",()=>{
      isEditing=true;
      div.textContent=all;
@@ -198,7 +270,6 @@ input[type=range]{width:100%;accent-color:var(--accent)}
    captions.appendChild(div);
  }
 
- function setStatus(s){$("status").textContent=s}
  function start(){
    if(!SpeechRecognition){setStatus("このブラウザでは音声認識を使えないよ");alert("このブラウザは音声認識に対応していないようです。最新版のChromeまたは対応ブラウザをお試しください。");return}
    if(listening)return;
@@ -230,7 +301,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
  $("bgColor").addEventListener("input",e=>{document.documentElement.style.setProperty("--bg",e.target.value);document.querySelectorAll(".caption").forEach(x=>x.style.background=e.target.value)});
  $("toggleSettings").addEventListener("click",()=>{const body=$("settingsBody");body.classList.toggle("hidden");$("toggleSettings").textContent=body.classList.contains("hidden")?"せっていを ひらく":"せっていを とじる"});
  if(!SpeechRecognition)setStatus("音声認識に対応したブラウザで使ってね");
- loadEngines();
+ startWorker();
+ loadKanjiGradeData();
 })();
 </script>
 </body>
