@@ -16,25 +16,29 @@ main{max-width:1000px;margin:auto;padding:10px 16px 28px;display:grid;gap:14px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 label{font-weight:650;font-size:.95rem}
 select,input,button{font:inherit}
-select,input[type=color]{border:1px solid var(--line);border-radius:10px;padding:9px;background:white;color:var(--fg)}
-button{border:0;border-radius:13px;padding:13px 16px;font-weight:700;cursor:pointer}
-button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #8bc9b4;outline-offset:2px}
+select,input[type=color]{border:1px solid var(--line);border-radius:10px;padding:9px;background:white;color:var(--fg);min-height:44px}
+button{border:0;border-radius:13px;padding:13px 16px;font-weight:700;cursor:pointer;min-height:48px}
+button:focus-visible,select:focus-visible,input:focus-visible,.caption:focus-visible{outline:3px solid #8bc9b4;outline-offset:2px}
 .primary{background:var(--accent);color:white}.secondary{background:#e8f1ed;color:#174c3d}.danger{background:#f8e9e8;color:#8d302b}
 .setting-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
 .setting{display:grid;gap:8px}
 input[type=range]{width:100%;accent-color:var(--accent)}
-.toggle{display:flex;gap:8px;align-items:center;font-weight:500}
+.toggle{display:flex;gap:8px;align-items:center;font-weight:500;min-height:38px}
+.toggle input{width:20px;height:20px;accent-color:var(--accent)}
 #captions{display:grid;gap:10px;min-height:130px}
-.caption{font-size:var(--font);line-height:1.65;padding:12px;border-radius:12px;background:var(--bg);overflow-wrap:anywhere}
+.caption{font-size:var(--font);line-height:1.8;padding:12px;border-radius:12px;background:var(--bg);overflow-wrap:anywhere;min-height:130px;white-space:pre-wrap}
 .caption[contenteditable=true]{outline:2px dashed transparent}
 .caption[contenteditable=true]:focus{outline-color:var(--accent)}
+.caption ruby{ruby-position:over;ruby-align:center}
+.caption rt{font-size:.48em;line-height:1.1;color:var(--muted);font-weight:500}
 .placeholder{color:var(--muted);font-size:1rem;line-height:1.6;padding:12px}
 #status{font-size:.9rem;color:var(--muted)}
 .bigmic{width:100%;min-height:76px;font-size:1.2rem;border-radius:18px}
 .actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:9px}
 .small{font-size:.85rem;color:var(--muted);line-height:1.6}
 .hidden{display:none!important}
-@media(min-width:760px){main{grid-template-columns:320px 1fr;align-items:start} .settings{grid-column:1}.live{grid-column:2;grid-row:1 / span 2}.controls{grid-column:1}}
+.note{padding:10px 12px;border-radius:10px;background:#f3f7f5;color:#52645c;font-size:.82rem;line-height:1.6}
+@media(min-width:760px){main{grid-template-columns:320px 1fr;align-items:start}.settings{grid-column:1}.live{grid-column:2;grid-row:1 / span 2}.controls{grid-column:1}}
 </style>
 </head>
 <body>
@@ -49,11 +53,15 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   </div>
   <div id="settingsBody" class="setting-grid">
     <div class="setting">
-      <label for="grade">がくねん</label>
+      <label for="grade">かんじのレベル</label>
       <select id="grade">
-        <option value="1">小学1年生まで</option><option value="2">小学2年生まで</option>
-        <option value="3" selected>小学3年生まで</option><option value="4">小学4年生まで</option>
-        <option value="5">小学5年生まで</option><option value="6">小学6年生まで</option>
+        <option value="1">小学1年生まで</option>
+        <option value="2">小学2年生まで</option>
+        <option value="3" selected>小学3年生まで</option>
+        <option value="4">小学4年生まで</option>
+        <option value="5">小学5年生まで</option>
+        <option value="6">小学6年生まで</option>
+        <option value="normal">中学以上もふくむ（通常表記）</option>
       </select>
     </div>
     <div class="setting">
@@ -70,9 +78,11 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     </div>
     <div class="setting">
       <label class="toggle"><input id="kanaMode" type="checkbox"> ぜんぶ ひらがなで ひょうじ</label>
+      <label class="toggle"><input id="furiganaMode" type="checkbox"> ふりがなを つける</label>
       <label class="toggle"><input id="splitMode" type="checkbox" checked> ぶんごとに わけて ひょうじ</label>
     </div>
   </div>
+  <p class="small" style="margin-bottom:0">※ 学年は「その学年までに習う漢字」を使う設定だよ。ふりがなは独立して切り替えられるよ。</p>
 </section>
 
 <section class="panel live">
@@ -82,7 +92,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   <div id="captions" aria-live="polite" aria-label="音声認識した字幕">
     <div class="placeholder">「きく」ボタンをおすと、ここに ことばが でてくるよ。</div>
   </div>
-  <p class="small">文字をタップすると、まちがったところを直せるよ。</p>
+  <p class="small">文字をタップすると、まちがったところを直せるよ。直したあとは、ほかの設定を変えても修正した文章が残るよ。</p>
 </section>
 
 <section class="panel controls">
@@ -90,58 +100,110 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   <div class="actions" style="margin-top:10px">
     <button id="stop" class="secondary" type="button">■　とめる</button>
     <button id="clear" class="danger" type="button">けす</button>
-    <button id="revert" class="secondary" type="button">漢字にもどす</button>
+    <button id="revert" class="secondary" type="button">通常の漢字にもどす</button>
   </div>
-  <p class="small" style="margin-bottom:0">マイクの使用を聞かれたら「許可」をえらんでね。音声認識にはインターネット接続が必要な場合があります。</p>
+  <p class="small" style="margin-bottom:0">マイクの使用を聞かれたら「許可」をえらんでね。音声認識と漢字の読み取りにはインターネット接続が必要だよ。</p>
+  <p id="engineStatus" class="note">日本語の読み取り機能を準備しているよ…</p>
 </section>
 </main>
+
+<script src="https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/build/kuromoji.min.js"></script>
 <script>
 (() => {
  const $=id=>document.getElementById(id);
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
- let recognition=null, listening=false, finalText="", interimText="", originalSegments=[];
+ let recognition=null, listening=false, finalText="", interimText="", tokenizer=null, engineReady=false;
+ let isEditing=false;
  const captions=$("captions");
- // 試作版の読み替え辞書。学年別の完全な配当漢字変換ではなく、よく使う語の例示的な調整です。
- const words=[
-  ["今日","きょう",1],["明日","あした",2],["昨日","きのう",2],["体育館","たいいくかん",3],
-  ["運動会","うんどうかい",3],["練習","れんしゅう",3],["教室","きょうしつ",2],["先生","せんせい",1],
-  ["友達","ともだち",2],["学校","がっこう",1],["国語","こくご",2],["算数","さんすう",2],
-  ["音楽","おんがく",2],["図書館","としょかん",3],["給食","きゅうしょく",2],["時間","じかん",2],
-  ["勉強","べんきょう",3],["発表","はっぴょう",3],["質問","しつもん",3],["読書","どくしょ",3],
-  ["自分","じぶん",3],["気持ち","きもち",2],["大切","たいせつ",3],["簡単","かんたん",4],
-  ["説明","せつめい",4],["確認","かくにん",5],["準備","じゅんび",5],["安全","あんぜん",5],
-  ["社会","しゃかい",3],["理科","りか",3],["図工","ずこう",2],["生活","せいかつ",3],
-  ["始め","はじめ",3],["終わり","おわり",2],["見ます","みます",1],["聞きます","ききます",2]
- ];
- function toDisplay(text){
-   if($("kanaMode").checked) return text.replace(/[一-龯々〆ヵヶ]+/g, m=>m);
-   const grade=Number($("grade").value);
-   let out=text;
-   for(const [kanji,kana,g] of words){
-     if(g>grade) out=out.split(kanji).join(kana);
+ const placeholder='「きく」ボタンをおすと、ここに ことばが でてくるよ。';
+
+ const toHiragana = value => (value||"").replace(/[\u30a1-\u30f6]/g, ch =>
+   String.fromCharCode(ch.charCodeAt(0)-0x60));
+
+ async function loadEngines(){
+   try{
+     if(!window.kuromoji) throw new Error("日本語解析ライブラリを読み込めませんでした");
+     tokenizer=await new Promise((resolve,reject)=>{
+       window.kuromoji.builder({dicPath:"https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/"}).build((err,t)=>err?reject(err):resolve(t));
+     });
+     const learned=await import("https://esm.sh/learned-kanji");
+     window.unlearnedKanji=learned.unlearnedKanji;
+     engineReady=true;
+     $("engineStatus").textContent="漢字の学年判定とふりがなの準備ができたよ。";
+     render();
+   }catch(err){
+     console.error(err);
+     $("engineStatus").textContent="読み取り機能を読み込めなかったよ。インターネット接続を確認して、ページを再読み込みしてね。";
+     $("status").textContent="読み取り機能の準備中にエラー";
    }
-   return out;
  }
+
+ function escapeHTML(s){
+   return s.replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ }
+
+ function renderText(text){
+   if(!text) return "";
+   if($("kanaMode").checked){
+     if(!tokenizer) return escapeHTML(text);
+     return tokenizer.tokenize(text).map(t=>toHiragana(t.reading||t.surface_form)).join("");
+   }
+   if(!tokenizer || !engineReady) return escapeHTML(text);
+
+   const grade=$("grade").value;
+   const showRuby=$("furiganaMode").checked;
+   const tokens=tokenizer.tokenize(text);
+   return tokens.map(token=>{
+     const surface=token.surface_form||"";
+     const reading=toHiragana(token.reading||"");
+     const hasKanji=/[\u3400-\u9fff々〆ヵヶ]/u.test(surface);
+     if(!hasKanji) return escapeHTML(surface);
+
+     if(grade!=="normal" && window.unlearnedKanji){
+       const unknown=window.unlearnedKanji(surface,Number(grade));
+       if(unknown.length){
+         // 未習漢字を含む語は、読みを語全体に適用して読みやすさを優先する
+         return escapeHTML(reading||surface);
+       }
+     }
+     if(showRuby && reading && reading!==surface){
+       return "<ruby>"+escapeHTML(surface)+"<rt>"+escapeHTML(reading)+"</rt></ruby>";
+     }
+     return escapeHTML(surface);
+   }).join("");
+ }
+
  function render(){
+   if(isEditing) return;
    captions.innerHTML="";
-   const all=finalText+(interimText?interimText:"");
-   if(!all){captions.innerHTML='<div class="placeholder">「きく」ボタンをおすと、ここに ことばが でてくるよ。</div>';return}
-   let parts;
-   if($("splitMode").checked){
-     parts=all.match(/[^。！？!?]+[。！？!?]?/g)||[all];
-   }else parts=[all];
-   parts.forEach((part,i)=>{
-     const div=document.createElement("div");div.className="caption";div.contentEditable="true";div.spellcheck=false;
-     div.textContent=toDisplay(part);div.setAttribute("aria-label","字幕。タップして修正できます");
-     div.addEventListener("blur",()=>{const updated=[...captions.querySelectorAll(".caption")].map(x=>x.textContent).join("");finalText=updated;interimText="";});
-     captions.appendChild(div);
+   const all=finalText+interimText;
+   if(!all){captions.innerHTML='<div class="placeholder">'+placeholder+'</div>';return}
+   const div=document.createElement("div");
+   div.className="caption";
+   div.contentEditable="true";
+   div.spellcheck=false;
+   div.setAttribute("aria-label","字幕。タップして修正できます");
+   const parts=$("splitMode").checked ? (all.match(/[^。！？!?]+[。！？!?]?/g)||[all]) : [all];
+   div.innerHTML=parts.map(p=>renderText(p)).join($("splitMode").checked?"<br>":"");
+   div.addEventListener("focus",()=>{
+     isEditing=true;
+     div.textContent=all;
    });
+   div.addEventListener("blur",()=>{
+     finalText=div.textContent||"";
+     interimText="";
+     isEditing=false;
+     render();
+   });
+   captions.appendChild(div);
  }
+
  function setStatus(s){$("status").textContent=s}
  function start(){
    if(!SpeechRecognition){setStatus("このブラウザでは音声認識を使えないよ");alert("このブラウザは音声認識に対応していないようです。最新版のChromeまたは対応ブラウザをお試しください。");return}
-   if(listening){return}
-   recognition=new SpeechRecognition();recognition.lang="ja-JP";recognition.continuous=true;recognition.interimResults=true;
+   if(listening)return;
+   recognition=new SpeechRecognition();
+   recognition.lang="ja-JP";recognition.continuous=true;recognition.interimResults=true;
    recognition.onstart=()=>{listening=true;$("listen").textContent="🎤　きいているよ";setStatus("きいているよ…")};
    recognition.onresult=e=>{
      interimText="";
@@ -152,20 +214,23 @@ input[type=range]{width:100%;accent-color:var(--accent)}
      }
      render();
    };
-   recognition.onerror=e=>{setStatus("音声認識エラー："+e.error);};
-   recognition.onend=()=>{listening=false;$("listen").textContent="🎤　もういちど きく";if($("status").textContent==="きいているよ…")setStatus("おわったよ");};
+   recognition.onerror=e=>{setStatus("音声認識エラー："+e.error)};
+   recognition.onend=()=>{listening=false;$("listen").textContent="🎤　もういちど きく";if($("status").textContent==="きいているよ…")setStatus("おわったよ")};
    try{recognition.start()}catch(e){setStatus("もう一度おしてね")}
  }
  function stop(){if(recognition&&listening)recognition.stop();listening=false;$("listen").textContent="🎤　きく"}
- $("listen").addEventListener("click",start);$("stop").addEventListener("click",stop);
+
+ $("listen").addEventListener("click",start);
+ $("stop").addEventListener("click",stop);
  $("clear").addEventListener("click",()=>{stop();finalText="";interimText="";render();setStatus("けしたよ")});
- $("revert").addEventListener("click",()=>{ $("kanaMode").checked=false;render();});
- $("grade").addEventListener("change",render);$("kanaMode").addEventListener("change",render);$("splitMode").addEventListener("change",render);
+ $("revert").addEventListener("click",()=>{$("kanaMode").checked=false;$("grade").value="normal";$("furiganaMode").checked=false;render()});
+ ["grade","kanaMode","furiganaMode","splitMode"].forEach(id=>$(id).addEventListener("change",render));
  $("fontSize").addEventListener("input",e=>{document.documentElement.style.setProperty("--font",e.target.value+"px");$("fontValue").textContent=e.target.value});
  $("textColor").addEventListener("input",e=>document.documentElement.style.setProperty("--fg",e.target.value));
  $("bgColor").addEventListener("input",e=>{document.documentElement.style.setProperty("--bg",e.target.value);document.querySelectorAll(".caption").forEach(x=>x.style.background=e.target.value)});
  $("toggleSettings").addEventListener("click",()=>{const body=$("settingsBody");body.classList.toggle("hidden");$("toggleSettings").textContent=body.classList.contains("hidden")?"せっていを ひらく":"せっていを とじる"});
  if(!SpeechRecognition)setStatus("音声認識に対応したブラウザで使ってね");
+ loadEngines();
 })();
 </script>
 </body>
