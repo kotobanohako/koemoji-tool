@@ -111,7 +111,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 (() => {
  const $=id=>document.getElementById(id);
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
- let recognition=null, listening=false, finalText="", interimText="";
+ let recognition=null, listening=false, finalText="", interimText="", lastFinalAt=0;
  let isEditing=false, worker=null, workerReady=false, workerFailed=false;
  let learnedKanji=null, nextRequestId=1, renderVersion=0;
  const pendingRequests=new Map();
@@ -209,6 +209,27 @@ input[type=range]{width:100%;accent-color:var(--accent)}
    }
  }
 
+ // 送り仮名・前置きのかなを可能な範囲で読みから切り離し、
+ // 漢字部分だけにルビを付ける（例：食べる → 食(た)べる）。
+ function rubyForToken(surface, reading){
+   if(!reading || reading===surface) return escapeHTML(surface);
+   let left=0, right=0;
+   const isKana=ch=>/[ぁ-ゖ]/u.test(ch);
+   while(left<surface.length && left<reading.length &&
+         isKana(surface[left]) && surface[left]===reading[left]) left++;
+   while(right<surface.length-left && right<reading.length-left &&
+         isKana(surface[surface.length-1-right]) &&
+         surface[surface.length-1-right]===reading[reading.length-1-right]) right++;
+   const base=surface.slice(left, surface.length-right);
+   const baseReading=reading.slice(left, reading.length-right);
+   if(!base || !/[\u3400-\u9fff々〆ヵヶ]/u.test(base) || !baseReading){
+     return "<ruby>"+escapeHTML(surface)+"<rt>"+escapeHTML(reading)+"</rt></ruby>";
+   }
+   return escapeHTML(surface.slice(0,left))+
+     "<ruby>"+escapeHTML(base)+"<rt>"+escapeHTML(baseReading)+"</rt></ruby>"+
+     escapeHTML(surface.slice(surface.length-right));
+ }
+
  function renderTokens(tokens,text){
    if(!tokens) return escapeHTML(text);
    if($("kanaMode").checked){
@@ -221,13 +242,12 @@ input[type=range]{width:100%;accent-color:var(--accent)}
      const reading=toHiragana(token.reading||"");
      const hasKanji=/[\u3400-\u9fff々〆ヵヶ]/u.test(surface);
      if(!hasKanji) return escapeHTML(surface);
-     if(grade!=="normal" && learnedKanji && learnedKanji.unlearnedKanji){
+     // 未習漢字を含む語は読みで表示し、学年外の漢字を残さない。
+     if(grade!=="normal" && learnedKanji && typeof learnedKanji.unlearnedKanji==="function"){
        const unknown=learnedKanji.unlearnedKanji(surface,Number(grade));
        if(unknown.length) return escapeHTML(reading||surface);
      }
-     if(showRuby && reading && reading!==surface){
-       return "<ruby>"+escapeHTML(surface)+"<rt>"+escapeHTML(reading)+"</rt></ruby>";
-     }
+     if(showRuby) return rubyForToken(surface,reading);
      return escapeHTML(surface);
    }).join("");
  }
@@ -248,8 +268,6 @@ input[type=range]{width:100%;accent-color:var(--accent)}
    div.contentEditable="true";
    div.spellcheck=false;
    div.setAttribute("aria-label","字幕。タップして修正できます");
-   const parts=$("splitMode").checked?(all.match(/[^。！？!?]+[。！？!?]?/g)||[all]):[all];
-   // Token positions are retained as a whole sentence; sentence splitting is visual only.
    if(tokens){
      const html=renderTokens(tokens,all);
      div.innerHTML=$("splitMode").checked?html.replace(/([。！？!?])/g,"$1<br>"):html;
@@ -264,6 +282,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
    div.addEventListener("blur",()=>{
      finalText=div.textContent||"";
      interimText="";
+     lastFinalAt=0;
      isEditing=false;
      render();
    });
@@ -280,20 +299,38 @@ input[type=range]{width:100%;accent-color:var(--accent)}
      interimText="";
      for(let i=e.resultIndex;i<e.results.length;i++){
        const t=e.results[i][0].transcript;
-       if(e.results[i].isFinal) finalText+=t;
-       else interimText+=t;
+       if(e.results[i].isFinal){
+         const now=Date.now();
+         // 音声認識の確定結果の間に無音があれば、短い間は読点、
+         // 長い間は句点を補う。認識結果に句読点がある場合は尊重する。
+         if(lastFinalAt && finalText && t &&
+            !/[、。！？!?]$/.test(finalText) && !/^[、。！？!?]/.test(t)){
+           const pause=now-lastFinalAt;
+           if(pause>=1300) finalText+="。";
+           else if(pause>=550) finalText+="、";
+         }
+         finalText+=t;
+         lastFinalAt=now;
+       }else interimText+=t;
      }
      render();
    };
    recognition.onerror=e=>{setStatus("音声認識エラー："+e.error)};
-   recognition.onend=()=>{listening=false;$("listen").textContent="🎤　もういちど きく";if($("status").textContent==="きいているよ…")setStatus("おわったよ")};
+   recognition.onend=()=>{
+     listening=false;
+     if(finalText && !/[、。！？!?]$/.test(finalText)) finalText+="。";
+     interimText="";
+     $("listen").textContent="🎤　もういちど きく";
+     if($("status").textContent==="きいているよ…")setStatus("おわったよ");
+     render();
+   };
    try{recognition.start()}catch(e){setStatus("もう一度おしてね")}
  }
  function stop(){if(recognition&&listening)recognition.stop();listening=false;$("listen").textContent="🎤　きく"}
 
  $("listen").addEventListener("click",start);
  $("stop").addEventListener("click",stop);
- $("clear").addEventListener("click",()=>{stop();finalText="";interimText="";render();setStatus("けしたよ")});
+ $("clear").addEventListener("click",()=>{stop();finalText="";interimText="";lastFinalAt=0;render();setStatus("けしたよ")});
  $("revert").addEventListener("click",()=>{$("kanaMode").checked=false;$("grade").value="normal";$("furiganaMode").checked=false;render()});
  ["grade","kanaMode","furiganaMode","splitMode"].forEach(id=>$(id).addEventListener("change",render));
  $("fontSize").addEventListener("input",e=>{document.documentElement.style.setProperty("--font",e.target.value+"px");$("fontValue").textContent=e.target.value});
