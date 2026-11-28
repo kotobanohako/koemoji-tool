@@ -111,7 +111,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 (() => {
  const $=id=>document.getElementById(id);
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
- let recognition=null, listening=false, finalText="", interimText="";
+ let recognition=null, listening=false, finalText="", interimText="", lastFinalAt=0;
  let isEditing=false, worker=null, workerReady=false, workerFailed=false;
  let learnedKanji=null, nextRequestId=1, renderVersion=0;
  const pendingRequests=new Map();
@@ -280,20 +280,35 @@ input[type=range]{width:100%;accent-color:var(--accent)}
      interimText="";
      for(let i=e.resultIndex;i<e.results.length;i++){
        const t=e.results[i][0].transcript;
-       if(e.results[i].isFinal) finalText+=t;
-       else interimText+=t;
+       if(e.results[i].isFinal){
+         const now=Date.now();
+         if(lastFinalAt && finalText && !/[、。！？!?]$/.test(finalText)){
+           const pause=now-lastFinalAt;
+           if(pause>=1400) finalText+="。";
+           else if(pause>=650) finalText+="、";
+         }
+         finalText+=t;
+         lastFinalAt=now;
+       }else interimText+=t;
      }
      render();
    };
    recognition.onerror=e=>{setStatus("音声認識エラー："+e.error)};
-   recognition.onend=()=>{listening=false;$("listen").textContent="🎤　もういちど きく";if($("status").textContent==="きいているよ…")setStatus("おわったよ")};
+   recognition.onend=()=>{
+     listening=false;
+     if(finalText && !/[、。！？!?]$/.test(finalText)) finalText+="。";
+     interimText="";
+     $("listen").textContent="🎤　もういちど きく";
+     if($("status").textContent==="きいているよ…")setStatus("おわったよ");
+     render();
+   };
    try{recognition.start()}catch(e){setStatus("もう一度おしてね")}
  }
  function stop(){if(recognition&&listening)recognition.stop();listening=false;$("listen").textContent="🎤　きく"}
 
  $("listen").addEventListener("click",start);
  $("stop").addEventListener("click",stop);
- $("clear").addEventListener("click",()=>{stop();finalText="";interimText="";render();setStatus("けしたよ")});
+ $("clear").addEventListener("click",()=>{stop();finalText="";interimText="";lastFinalAt=0;render();setStatus("けしたよ")});
  $("revert").addEventListener("click",()=>{$("kanaMode").checked=false;$("grade").value="normal";$("furiganaMode").checked=false;render()});
  ["grade","kanaMode","furiganaMode","splitMode"].forEach(id=>$(id).addEventListener("change",render));
  $("fontSize").addEventListener("input",e=>{document.documentElement.style.setProperty("--font",e.target.value+"px");$("fontValue").textContent=e.target.value});
